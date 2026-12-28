@@ -1,8 +1,10 @@
 // Vlastná stránka: heslo, dešifrovanie receptov, režim bez internetu, záloha, displej.
 // Recepty sú v kucharka.enc: „KK1\0“, počet opakovaní (4 B), soľ (16 B), IV (12 B), AES-256-GCM.
 {
-const $ = s => document.querySelector(s), SUBOR = 'kucharka.enc?v=b846604fd07f';
+const $ = s => document.querySelector(s), SUBOR = 'kucharka.enc?v=4597fe75778d';
 let hlaska = () => {};
+// jazyk je spoločný s app.js (kk.jaz); prvý raz podľa zariadenia
+const L = (sk, cz) => { let j = null; try { j = JSON.parse(localStorage.getItem('kk.jaz')) } catch {} return (j || (/^cs/i.test(navigator.language || '') ? 'cz' : 'sk')) === 'cz' ? cz : sk };
 
 // kľúč ostáva v zariadení ako neexportovateľný, samotné heslo sa neukladá
 const sklad = (rezim, co) => new Promise((ok, zle) => {
@@ -19,14 +21,14 @@ async function odomkni(k, b) {
 }
 function prihlas(b) {
   $('nav').hidden = true;
-  $('#app').innerHTML = `<form id="prihl" class="w" style="padding-block:14vh 40px"><h1 style="font-size:38px;font-weight:700">Rodinná kuchárka</h1><p class="mut">Na tomto zariadení zadáš heslo len raz.</p>
+  $('#app').innerHTML = `<form id="prihl" class="w" style="padding-block:14vh 40px"><h1 style="font-size:38px;font-weight:700">${L('Rodinná kuchárka', 'Rodinná kuchařka')}</h1><p class="mut">${L('Na tomto zariadení zadáš heslo len raz.', 'Na tomto zařízení zadáš heslo jen jednou.')}</p>
   <input type="text" name="username" autocomplete="username" value="kucharka" hidden><input class="pole" id="heslo" type="password" autocomplete="current-password" aria-label="Heslo" placeholder="Heslo" required>
-  <button class="btn" id="otvor">Otvoriť</button><p role="alert" id="chyba"></p></form>`;
+  <button class="btn" id="otvor">${L('Otvoriť', 'Otevřít')}</button><p role="alert" id="chyba"></p></form>`;
   return new Promise(ok => $('#prihl').addEventListener('submit', async e => {
     e.preventDefault(); e.stopPropagation(); const t = $('#otvor'), ch = $('#chyba'); if (t.disabled) return;
-    t.disabled = true; t.textContent = 'Otváram…'; ch.textContent = '';
+    t.disabled = true; t.textContent = L('Otváram…', 'Otevírám…'); ch.textContent = '';
     const k = await zHesla($('#heslo').value, b), d = await odomkni(k, b);
-    if (!d) { t.disabled = false; t.textContent = 'Otvoriť'; ch.textContent = 'Heslo nesedí, skús to znova.'; $('#heslo').select(); return }
+    if (!d) { t.disabled = false; t.textContent = L('Otvoriť', 'Otevřít'); ch.textContent = L('Heslo nesedí, skús to znova.', 'Heslo nesedí, zkus to znovu.'); $('#heslo').select(); return }
     try { await sklad('readwrite', s => s.put(k, 'k')) } catch {}
     navigator.storage?.persist?.().catch(() => {}); $('nav').hidden = false; scrollTo(0, 0); ok(d);
   }));
@@ -38,7 +40,7 @@ async function svetlo(klik) {
   const ma = chce && location.hash.startsWith('#r-') && document.visibilityState === 'visible';
   if (!ma) { svieti?.release().catch(() => {}); svieti = null; return }
   if (svieti && !svieti.released) return;
-  try { svieti = await navigator.wakeLock.request('screen') } catch { if (klik) { chce = false; hlaska('Zariadenie to teraz nepovolilo, možno je zapnutý úsporný režim.') } }
+  try { svieti = await navigator.wakeLock.request('screen') } catch { if (klik) { chce = false; hlaska(L('Zariadenie to teraz nepovolilo, možno je zapnutý úsporný režim.', 'Zařízení to teď nepovolilo, možná je zapnutý úsporný režim.')) } }
 }
 
 window.KK = {
@@ -47,10 +49,10 @@ window.KK = {
     const r = await fetch(SUBOR); if (!r.ok) throw r.status; const b = new Uint8Array(await r.arrayBuffer());
     if (new TextDecoder().decode(b.slice(0, 3)) !== 'KK1') throw 'format';
     let k = null; try { k = await sklad('readonly', s => s.get('k')) } catch {}
-    const d = k && await odomkni(k, b) || await prihlas(b); return [d.r, d.s, d.t];
+    const d = k && await odomkni(k, b) || await prihlas(b); return [d.r, d.s, d.t, d.c];
   },
-  recept: () => 'wakeLock' in navigator ? `<button type="button" class="btn b2 svetlo" data-kk="svetlo" aria-pressed="${chce}">Nechať displej svietiť</button>` : '',
-  nastavenia: () => `<section class="nast"><h2>Záloha</h2><p class="mut">Poznámky, obľúbené a nákup sú len v tomto zariadení. Zálohou ich uchováš alebo prenesieš inam.</p><div class="akcie"><button type="button" class="btn b2" data-kk="uloz">Uložiť zálohu</button><button type="button" class="btn b2" data-kk="nacitaj">Načítať zálohu</button><button type="button" class="btn b2" data-kk="odhlas">Zabudnúť heslo</button></div><input type="file" id="zaloha" accept="application/json,.json" hidden></section>`,
+  recept: () => 'wakeLock' in navigator ? `<button type="button" class="btn b2 svetlo" data-kk="svetlo" aria-pressed="${chce}">${L('Nechať displej svietiť', 'Nechat displej svítit')}</button>` : '',
+  nastavenia: () => `<section class="nast"><h2>Záloha</h2><p class="mut">${L('Poznámky, obľúbené a nákup sú len v tomto zariadení. Zálohou ich uchováš alebo prenesieš inam.', 'Poznámky, oblíbené a nákup jsou jen v tomto zařízení. Zálohou je uchováš nebo přeneseš jinam.')}</p><div class="akcie"><button type="button" class="btn b2" data-kk="uloz">${L('Uložiť zálohu', 'Uložit zálohu')}</button><button type="button" class="btn b2" data-kk="nacitaj">${L('Načítať zálohu', 'Načíst zálohu')}</button><button type="button" class="btn b2" data-kk="odhlas">${L('Zabudnúť heslo', 'Zapomenout heslo')}</button></div><input type="file" id="zaloha" accept="application/json,.json" hidden></section>`,
   hotovo(h) { hlaska = h; svetlo() }
 };
 const D = () => { try { return JSON.parse(localStorage.getItem('kk.D')) || {} } catch { return {} } };
@@ -63,7 +65,7 @@ document.addEventListener('click', async e => {
     const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 9000);
   }
   if (a === 'nacitaj') $('#zaloha').click();
-  if (a === 'odhlas') { if (b.dataset.isto) { try { await sklad('readwrite', s => s.delete('k')) } catch {} location.reload() } else { b.dataset.isto = 1; b.textContent = 'Naozaj zabudnúť?'; setTimeout(() => { delete b.dataset.isto; b.textContent = 'Zabudnúť heslo' }, 4000) } }
+  if (a === 'odhlas') { if (b.dataset.isto) { try { await sklad('readwrite', s => s.delete('k')) } catch {} location.reload() } else { b.dataset.isto = 1; b.textContent = L('Naozaj zabudnúť?', 'Opravdu zapomenout?'); setTimeout(() => { delete b.dataset.isto; b.textContent = L('Zabudnúť heslo', 'Zapomenout heslo') }, 4000) } }
 });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'zaloha' || !e.target.files[0]) return;
@@ -71,7 +73,7 @@ document.addEventListener('change', async e => {
     const z = JSON.parse(await e.target.files[0].text()); if (z.kucharka !== 1 || typeof z.D !== 'object') throw 0;
     const s = D(), n = {}; for (const c of ['oblubene', 'poznamky', 'nakup']) { n[c] = { ...s[c] }; for (const [k, v] of Object.entries(z.D[c] || {})) if (/^[\w-]{1,200}$/.test(k) && v && typeof v === 'object' && (!n[c][k] || (v.cas || 0) >= (n[c][k].cas || 0))) n[c][k] = v }
     localStorage.setItem('kk.D', JSON.stringify(n)); location.reload();
-  } catch { hlaska('Toto nie je záloha kuchárky.') } finally { e.target.value = '' }
+  } catch { hlaska(L('Toto nie je záloha kuchárky.', 'Toto není záloha kuchařky.')) } finally { e.target.value = '' }
 });
 addEventListener('hashchange', () => svetlo());
 document.addEventListener('visibilitychange', () => svetlo());
@@ -79,7 +81,7 @@ document.addEventListener('visibilitychange', () => svetlo());
 // bez internetu + nová verzia na pozadí
 if ('serviceWorker' in navigator) {
   const mal = !!navigator.serviceWorker.controller; let raz = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (mal && !raz) { raz = true; hlaska('Kuchárka má novú verziu.', 'Načítať', () => location.reload()) } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (mal && !raz) { raz = true; hlaska(L('Kuchárka má novú verziu.', 'Kuchařka má novou verzi.'), L('Načítať', 'Načíst'), () => location.reload()) } });
   navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}) })).catch(() => {});
 }
 }

@@ -5,31 +5,40 @@ const nrm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLo
 const slug = s => s.replace(/_/g, '-');
 const farba = f => /^#[0-9a-f]{6}$/i.test(f) ? f : '#546E7A';
 const mnoz = (n, a, b, c) => n + ' ' + (n === 1 ? a : n > 1 && n < 5 ? b : c);
-const MES = ['januári','februári','marci','apríli','máji','júni','júli','auguste','septembri','októbri','novembri','decembri'];
+const MES = { sk: ['januári','februári','marci','apríli','máji','júni','júli','auguste','septembri','októbri','novembri','decembri'], cz: ['lednu','únoru','březnu','dubnu','květnu','červnu','červenci','srpnu','září','říjnu','listopadu','prosinci'] };
 const RIM = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
 
 // ---------- trvalé údaje v zariadení (pohodlie: rozvarený recept, časovače, kópia spoločných údajov)
 const lok = { get(k, d) { try { return JSON.parse(localStorage.getItem('kk.' + k)) ?? d } catch { return d } },
   set(k, v) { try { localStorage.setItem('kk.' + k, JSON.stringify(v)) } catch {} } };
 
+// ---------- jazyk: slovenčina je hlavná, čo ešte nie je preložené, ostane po slovensky
+let jaz = lok.get('jaz', null); if (jaz !== 'sk' && jaz !== 'cz') jaz = /^cs/i.test(navigator.language || '') ? 'cz' : 'sk';
+const L = (sk, cz) => jaz === 'cz' ? cz : sk;
+const ZNAK = { 'Použitie': 'Použití', 'Výber': 'Výběr' };   // značky v slovníku; ostatné sú rovnaké
+const BEZNE = { vajcia: 'vejce', 'žĺtky': 'žloutky', bielky: 'bílky', mlieko: 'mléko', cesnak: 'česnek', 'cibuľa': 'cibule' };
+const velke = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+// údaje v hlavičke receptu, od ktorých závisí výpočet (v oboch jazykoch)
+const JE = { porcie: /^(Porcie|Porce)$/, vytaz: /^(Výťažnosť|Výtěžnost)$/, davka: /^(Porcie|Porce|Výťažnosť|Výtěžnost)$/, pecie: /Rúra|Pečenie|Trouba|Pečení/, zoznam: /Spolu|Pečenie|Varenie|Dusenie|Porcie|Výťažnosť|Celkem|Pečení|Vaření|Dušení|Porce|Výtěžnost/ };
+
 // ---------- dáta kuchárky; KK = prístup na vlastnej stránke (heslo, záloha), v Claude chýba
-const KK = window.KK; let TITUL = {};
+const KK = window.KK; let TITUL = {}, DATA = null;
 const KAT = [], POD = new Map, REC = new Map, KAP = new Map, HES = new Map, STI = new Map, CESTA = new Map, POUZ = new Map;
 
 // ---------- vykreslenie textu; q = prepočet, inak len bezpečné značky
-const holy = ns => ns.map(n => typeof n === 'string' ? n : n[0] === 't' ? n[1] : n[0] === 'r' ? (REC.get(n[1])?.nazov ?? '') : holy(n.slice(n[0] === 's' ? 2 : 1))).join('');
+const holy = ns => ns.map(n => typeof n === 'string' ? n : n[0] === 't' || n[0] === 'k' ? n[1] : n[0] === 'r' ? (REC.get(n[1])?.nazov ?? '') : holy(n.slice(n[0] === 's' ? 2 : 1))).join('');
 // c = {i, gi, gs}: množstvá v surovinách sú tlačidlá, ktorými sa zadá, koľko mám
 function T(ns, f = 1, c = null) {
   return ns.map(n => {
     if (typeof n === 'string') return esc(n);
     const z = n[0];
-    if (z === 'q') { const g = c ? c.gi[c.i++] : null, t = esc(prepocet(holy(n.slice(1)), f)); return g == null ? '<b>' + t + '</b>' : `<button type="button" class="mn${c.mam.has(g) ? ' mam' : ''}" data-mn="${g}" title="Zadať, koľko mám">${(c.vaj += vajGram(c.gs[g], holy(n.slice(1)), f), t)}</button>`; }
+    if (z === 'q') { const g = c ? c.gi[c.i++] : null, t = esc(prepocet(holy(n.slice(1)), f)); return g == null ? '<b>' + t + '</b>' : `<button type="button" class="mn${c.mam.has(g) ? ' mam' : ''}" data-mn="${g}" title="${L('Zadať, koľko mám', 'Zadat, kolik mám')}">${(c.vaj += vajGram(c.gs[g], holy(n.slice(1)), f), t)}</button>`; }
     if (z === 'm' || z === 'n') { if (f === 1) return esc(n[1]); return '<b class="pm">' + esc(z === 'm' ? prepocet(n[1], f) : String(Math.max(1, Math.round(n[1] * f)))) + '</b>' }
     if (z === 'b') return '<b>' + T(n.slice(1), f, c) + '</b>';
     if (z === 'i') return '<em>' + T(n.slice(1), f, c) + '</em>';
     if (z === 'g') return '<span class="poz">' + T(n.slice(1), f, c) + '</span>';
-    if (z === 'k') return '<span class="k">' + esc(n[1]) + ':</span> ';
-    if (z === 't') return `<button type="button" class="cas" data-cas="${+n[2]}" aria-label="Spustiť časovač ${esc(n[1])}">${esc(n[1])}</button>`;
+    if (z === 'k') return '<span class="k">' + esc(L(n[1], ZNAK[n[1]] || n[1])) + ':</span> ';
+    if (z === 't') return `<button type="button" class="cas" data-cas="${+n[2]}" aria-label="${L('Spustiť časovač', 'Spustit časovač')} ${esc(n[1])}">${esc(n[1])}</button>`;
     if (z === 's') return `<button type="button" class="s" data-sur="${esc(n[1])}">${T(n.slice(2), f, c)}</button>`;
     if (z === 'r') { const r = REC.get(n[1]); return r ? `<a class="r" href="#r-${slug(r.id)}">${esc(r.nazov)}</a>` : POD.has(n[1]) ? `<a class="r" href="#k-${slug(n[1])}">${esc(POD.get(n[1]).nazov)}</a>` : ''; }
     return '';
@@ -63,9 +72,9 @@ function prepocet(s, f) {
 const porcie = (s, f) => f === 1 ? s : s.replace(new RegExp(`(po[\\s\\u00a0])?(${CIS}(?:–${CIS})?)([\\s\\u00a0]*(?:cm|mm|g|ml)(?![\\p{L}]))?`, 'gu'), (c, po, n, j) => po || /cm|mm/.test(j || '') ? c : prepocet(n + (j || ''), f));
 
 const davky = lok.get('davky', {});   // číslo = porcie alebo násobok; {mam:[{g,h,b}],cele} = podľa toho, čo mám
-const CELE = { 50: 'rozšľahaného vajca', 18: 'žĺtka', 32: 'bielka' };
+const CELE = { 50: ['rozšľahaného vajca', 'rozšlehaného vejce'], 18: ['žĺtka', 'žloutku'], 32: ['bielka', 'bílku'] };
 // z časti vajca spraví aj gramy: 0,8 vajca = asi 40 g rozšľahaného
-function vajGram(g, t, f) { if (!g?.e || f === 1) return ''; const v = hod(t) * f; return Math.abs(v - Math.round(v)) < .06 ? '' : ` <span class="poz">(asi ${jemne(v * g.e)} g ${CELE[g.e]})</span>` }
+function vajGram(g, t, f) { if (!g?.e || f === 1) return ''; const v = hod(t) * f; return Math.abs(v - Math.round(v)) < .06 ? '' : ` <span class="poz">(asi ${jemne(v * g.e)} g ${L(...CELE[g.e])})</span>` }
 // pomer k množstvu v recepte; pri rozsahu 225–350 g je všetko medzi tým jedna dávka
 const pomer = (g, h) => h < g.a ? h / g.a : h > g.b ? h / g.b : 1;
 const mamV = r => { const d = davky[r.id]; return d?.mam ? d.mam.filter(x => r.gs[x.g] && r.gs[x.g].a === x.b) : [] };
@@ -76,17 +85,17 @@ function spocitaj(r, mam, cele) {
   return { f: cele && fc ? fc : f0, f0, urci: mam[p.indexOf(f0)]?.g, fc: fc && Math.abs(fc - f0) > .004 ? fc : 0 };
 }
 const vJedn = (h, u, pr) => u === 'g' || u === 'ml' ? (h >= 1000 ? des(h / 1000, pr ? 3 : 2) + (u === 'g' ? ' kg' : ' l') : (pr ? des(h, 1) : jemne(h)) + ' ' + u) : zlomok(h) + (u ? ' ' + u : '');
-function menoSk(r, i) { const g = r.gs[i], h = g.s && HES.get(STI.get(g.s)); return h ? h.sk : g.n ? g.n[0].toUpperCase() + g.n.slice(1) : (t => t[0].toUpperCase() + t.slice(1))(g.t[0].replace(/^(?:asi |cca )?[\d½¼¾,–\s\u00a0]+(?:(?:kg|g|ml|l|PL|ČL)(?=[\s\u00a0]))?[\s\u00a0]*/, '').split(/[,(]/)[0].trim() || g.t[0]) }
+function menoSk(r, i) { const g = r.gs[i], h = g.s && HES.get(STI.get(g.s)); return h ? h.meno : g.n ? velke(L(g.n, BEZNE[g.n] || g.n)) : velke(g.t[0].replace(/^(?:asi |cca )?[\d½¼¾,–\s\u00a0]+(?:(?:kg|g|ml|l|PL|ČL)(?=[\s\u00a0]))?[\s\u00a0]*/, '').split(/[,(]/)[0].trim() || g.t[0]) }
 function davka(r) {
   const mam = mamV(r);
   if (mam.length) {
-    const s = spocitaj(r, mam, davky[r.id].cele), i = r.info.find(i => i[0] === 'Porcie'), v = r.info.find(i => i[0] === 'Výťažnosť');
-    return { ...s, mam, cele: !!davky[r.id].cele, z: 0, text: des(s.f, 2) + '× dávka', pod: i ? 'Porcie: ' + porcie(holy(i.slice(1)), s.f) : v ? porcie(holy(v.slice(1)), s.f) : '' };
+    const s = spocitaj(r, mam, davky[r.id].cele), i = r.info.find(i => JE.porcie.test(i[0])), v = r.info.find(i => JE.vytaz.test(i[0]));
+    return { ...s, mam, cele: !!davky[r.id].cele, z: 0, text: des(s.f, 2) + '× dávka', pod: i ? L('Porcie: ', 'Porce: ') + porcie(holy(i.slice(1)), s.f) : v ? porcie(holy(v.slice(1)), s.f) : '' };
   }
-  const i = r.info.find(i => i[0] === 'Porcie'), v = r.info.find(i => i[0] === 'Výťažnosť'), t = i ? holy(i.slice(1)) : '';
+  const i = r.info.find(i => JE.porcie.test(i[0])), v = r.info.find(i => JE.vytaz.test(i[0])), t = i ? holy(i.slice(1)) : '';
   const m = t.match(/^(\d+)(?!\d*\s*–)/), z = m ? +m[1] : 0, d = typeof davky[r.id] === 'number' ? davky[r.id] : 0;
-  if (z) { const p = d || z; return { f: p / z, p, z, text: mnoz(p, 'porcia', 'porcie', 'porcií'), min: p <= 1, max: p >= z * 5 } }
-  const f = d || 1; return { f, p: f, z: 0, text: zlomok(f) + '× dávka', pod: t ? 'Porcie: ' + porcie(t, f) : v ? porcie(holy(v.slice(1)), f) : '', min: f <= .5, max: f >= 5 };
+  if (z) { const p = d || z; return { f: p / z, p, z, text: mnoz(p, ...L(['porcia', 'porcie', 'porcií'], ['porce', 'porce', 'porcí'])), min: p <= 1, max: p >= z * 5 } }
+  const f = d || 1; return { f, p: f, z: 0, text: zlomok(f) + '× dávka', pod: t ? L('Porcie: ', 'Porce: ') + porcie(t, f) : v ? porcie(holy(v.slice(1)), f) : '', min: f <= .5, max: f >= 5 };
 }
 
 // ---------- spoločné údaje: obľúbené, poznámky, nákup (db); bez neho len v zariadení
@@ -106,8 +115,11 @@ async function posli() {
   }
   posiela = false;
 }
-const SYNC = { cakam: 'Pripájam úložisko…', ok: 'Ukladá sa automaticky, uvidíš to na všetkých zariadeniach.', len: KK ? 'Uložené len v tomto zariadení. Zálohu urobíš v Obľúbených.' : 'Úložisko sa neozýva, zatiaľ je to uložené len v tomto zariadení.', citam: 'Máš prístup len na čítanie, tvoje zmeny ostanú v tomto zariadení.' };
-const stavy = () => document.querySelectorAll('[data-sync]').forEach(e => e.textContent = SYNC[sync]);
+const SYNC = {   // [slovensky, česky]
+  cakam: ['Pripájam úložisko…', 'Připojuji úložiště…'], ok: ['Ukladá sa automaticky, uvidíš to na všetkých zariadeniach.', 'Ukládá se automaticky, uvidíš to na všech zařízeních.'],
+  len: KK ? ['Uložené len v tomto zariadení. Zálohu urobíš v Obľúbených.', 'Uloženo jen v tomto zařízení. Zálohu uděláš v Oblíbených.'] : ['Úložisko sa neozýva, zatiaľ je to uložené len v tomto zariadení.', 'Úložiště se neozývá, zatím je to uložené jen v tomto zařízení.'],
+  citam: ['Máš prístup len na čítanie, tvoje zmeny ostanú v tomto zariadení.', 'Máš přístup jen pro čtení, tvoje změny zůstanou v tomto zařízení.'] };
+const stavy = () => document.querySelectorAll('[data-sync]').forEach(e => e.textContent = L(...SYNC[sync]));
 async function pripoj() {
   if (KK) { sync = 'len'; return stavy() }
   const cas = setTimeout(() => { if (sync === 'cakam') { sync = 'len'; stavy() } }, 10000);
@@ -155,12 +167,14 @@ const glyf = k => Object.hasOwn(GL, k) ? `<svg viewBox="0 0 64 64" aria-hidden="
 const SPAT = '<svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg>', SRD = '<svg viewBox="0 0 24 24"><path d="M12 20S3.500 14.800 3.500 8.800A4.600 4.600 0 0 1 12 6.300a4.600 4.600 0 0 1 8.500 2.500C20.500 14.800 12 20 12 20z"/></svg>';
 
 // ---------- časti obrazoviek
-const riadokR = (r, pod) => `<li><a class="f" style="--c:${farba(POD.get(r.pod).farba)}" href="#r-${slug(r.id)}"><i class="stv"></i><span><b>${esc(r.nazov)}</b><small>${esc(pod ?? POD.get(r.pod).nazov)}</small></span></a></li>`;
+// prepínač jazyka; ukáže sa, len ak sú v dátach české texty
+const prep = () => !DATA?.c ? '' : `<span class="jaz" role="group" aria-label="Jazyk">${['sk', 'cz'].map(j => `<button type="button" data-jaz="${j}" lang="${j === 'cz' ? 'cs' : 'sk'}" aria-label="${j === 'cz' ? 'Česky' : 'Slovensky'}" aria-pressed="${jaz === j}">${j.toUpperCase()}</button>`).join('')}</span>`;
+const riadokR = (r, pod) => `<li><a class="f" style="--c:${farba(POD.get(r.pod).farba)}" href="#r-${slug(r.id)}"><i class="stv"></i><span><b>${esc(r.nazov)}</b><small>${r.bezcz ? '<em class="skz" title="Zatím jen slovensky">SK</em> ' : ''}${esc(pod ?? POD.get(r.pod).nazov)}</small></span></a></li>`;
 const pas = (href, nazov, maly, f, g) => `<a class="pas f" style="--c:${farba(f)}" href="#${href}"><span><span><b>${esc(nazov)}</b><small>${esc(maly)}</small></span>${g}</span></a>`;
-const hlava = (cestaT, nazov, f, extra = '', ik = '') => `<header class="hl f" style="--c:${farba(f)}"><div class="w"><div class="riad"><button type="button" class="ib" data-spat>${SPAT}Späť</button>${extra}</div><p class="cesta">${esc(cestaT)}</p><div class="tit"><h1>${esc(nazov)}</h1>${ik}</div></div></header>`;
+const hlava = (cestaT, nazov, f, extra = '', ik = '') => `<header class="hl f" style="--c:${farba(f)}"><div class="w"><div class="riad"><button type="button" class="ib" data-spat>${SPAT}${L('Späť', 'Zpět')}</button><span class="vpravo">${prep()}${extra}</span></div><p class="cesta">${esc(cestaT)}</p><div class="tit"><h1>${esc(nazov)}</h1>${ik}</div></div></header>`;
 const mesiac = () => new Date().getMonth();
 function vSezone(h, m = mesiac()) { const x = (h.sez || '').match(/^([IVX]+)–([IVX]+)$/); if (!x) return false; const a = RIM.indexOf(x[1]), b = RIM.indexOf(x[2]); return a <= b ? m >= a && m <= b : m >= a || m <= b }
-const heslo = h => `<button type="button" class="heslo" data-sur="${esc(h.id)}"><span class="a"><b>${esc(h.sk)}</b>${h.sez ? `<span${vSezone(h) ? ' class="teraz"' : ''}>${esc(h.sez)}</span>` : ''}</span><i lang="fr">${esc(h.fr)}</i><small>${esc(h.cz)} · ${esc(h.en)}</small></button>`;
+const heslo = h => `<button type="button" class="heslo" data-sur="${esc(h.id)}"><span class="a"><b>${esc(h.meno)}</b>${h.sez ? `<span${vSezone(h) ? ' class="teraz"' : ''}>${esc(h.sez)}</span>` : ''}</span><i lang="fr">${esc(h.fr)}</i><small>${esc(L(h.cz, h.sk))} · ${esc(h.en)}</small></button>`;
 
 // ---------- hľadanie: začiatky slov bez diakritiky; ak nič, skúsi kratší tvar slova („pórom“ → pór)
 function hladaj(q) {
@@ -176,85 +190,86 @@ function hladaj(q) {
 }
 function vysledky(q, len) {
   const x = hladaj(q); if (!x) return '';
-  const rec = !len && x.r.length ? `<h2>${mnoz(x.r.length, 'recept', 'recepty', 'receptov')}</h2><ul class="zoz">${x.r.map(o => riadokR(o.r, o.zh.length ? 'obsahuje: ' + o.zh.join(', ') : null)).join('')}</ul>` : '';
-  const hes = x.h.length ? `<h2 style="margin-top:26px">${len ? mnoz(x.h.length, 'surovina', 'suroviny', 'surovín') : 'V slovníku surovín'}</h2><div class="f" style="--c:#546E7A">${x.h.slice(0, len ? 80 : 12).map(heslo).join('')}</div>` : '';
-  return `<div class="w sekcia">${rec + hes || `<h2>Nič som nenašiel</h2><p class="mut">Skús kratšie slovo alebo názov v inom jazyku, napríklad „poireau“.</p>`}</div>`;
+  const rec = !len && x.r.length ? `<h2>${mnoz(x.r.length, ...L(['recept', 'recepty', 'receptov'], ['recept', 'recepty', 'receptů']))}</h2><ul class="zoz">${x.r.map(o => riadokR(o.r, o.zh.length ? 'obsahuje: ' + o.zh.join(', ') : null)).join('')}</ul>` : '';
+  const hes = x.h.length ? `<h2 style="margin-top:26px">${len ? mnoz(x.h.length, ...L(['surovina', 'suroviny', 'surovín'], ['surovina', 'suroviny', 'surovin'])) : L('V slovníku surovín', 'Ve slovníku surovin')}</h2><div class="f" style="--c:#546E7A">${x.h.slice(0, len ? 80 : 12).map(heslo).join('')}</div>` : '';
+  return `<div class="w sekcia">${rec + hes || `<h2>${L('Nič som nenašiel', 'Nic jsem nenašel')}</h2><p class="mut">${L('Skús kratšie slovo alebo názov v inom jazyku, napríklad „poireau“.', 'Zkus kratší slovo nebo název v jiném jazyce, například „poireau“.')}</p>`}</div>`;
 }
 
 // ---------- obrazovky
+const hore = () => { const p = prep(); return p && `<div class="hore">${p}</div>` };
 let hladane = lok.get('hladane', ''), hladaneS = '';
 function domov() {
-  const sez = [...POUZ].map(([id, s]) => [HES.get(id), s.size]).filter(x => vSezone(x[0])).sort((a, b) => b[1] - a[1] || a[0].sk.localeCompare(b[0].sk, 'sk'));
+  const sez = [...POUZ].map(([id, s]) => [HES.get(id), s.size]).filter(x => vSezone(x[0])).sort((a, b) => b[1] - a[1] || a[0].meno.localeCompare(b[0].meno, L('sk', 'cs')));
   const pocet = k => [...REC.values()].filter(r => POD.get(r.pod).kat === k).length;
-  return `<div class="w uvod"><h1>Rodinná kuchárka</h1>${TITUL.rodina ? `<p>${esc(TITUL.rodina)}</p>` : ''}<input class="pole" id="hladaj" type="search" enterkeyhint="search" autocomplete="off" aria-label="Hľadať recept alebo surovinu" placeholder="Hľadaj recept alebo surovinu" value="${esc(hladane)}"></div>
-  <div id="vys">${vysledky(hladane)}</div><div id="bezhl"${hladane.trim() ? ' hidden' : ''}><div class="pasy">${KAT.filter(k => k.id !== 'slovnik').map(k => pas('k-' + slug(k.id), k.nazov, mnoz(pocet(k.id), 'recept', 'recepty', 'receptov'), k.farba, glyf(k.id))).join('')}</div>
-  <section class="w sekcia"><h2>V${mesiac() === 1 ? "o" : ""} ${MES[mesiac()]} má sezónu</h2><p class="mut">Suroviny, ktoré sa teraz dorábajú vo Francúzsku, a koľko receptov ich používa.</p><div class="cipy">${sez.map(([h, n]) => `<button type="button" class="cip" data-sur="${esc(h.id)}">${esc(h.sk)} <small>${n}</small></button>`).join('')}</div></section>
+  return `<div class="w uvod">${hore()}<h1>${L('Rodinná kuchárka', 'Rodinná kuchařka')}</h1>${TITUL.rodina ? `<p>${esc(TITUL.rodina)}</p>` : ''}<input class="pole" id="hladaj" type="search" enterkeyhint="search" autocomplete="off" aria-label="${L('Hľadať recept alebo surovinu', 'Hledat recept nebo surovinu')}" placeholder="${L('Hľadaj recept alebo surovinu', 'Hledej recept nebo surovinu')}" value="${esc(hladane)}"></div>
+  <div id="vys">${vysledky(hladane)}</div><div id="bezhl"${hladane.trim() ? ' hidden' : ''}><div class="pasy">${KAT.filter(k => k.id !== 'slovnik').map(k => pas('k-' + slug(k.id), k.nazov, mnoz(pocet(k.id), ...L(['recept', 'recepty', 'receptov'], ['recept', 'recepty', 'receptů'])), k.farba, glyf(k.id))).join('')}</div>
+  <section class="w sekcia"><h2>${jaz === 'cz' ? 'V ' + MES.cz[mesiac()] + ' má sezónu' : 'V' + (mesiac() === 1 ? 'o' : '') + ' ' + MES.sk[mesiac()] + ' má sezónu'}</h2><p class="mut">${L('Suroviny, ktoré sa teraz dorábajú vo Francúzsku, a koľko receptov ich používa.', 'Suroviny, které se teď pěstují ve Francii, a kolik receptů je používá.')}</p><div class="cipy">${sez.map(([h, n]) => `<button type="button" class="cip" data-sur="${esc(h.id)}">${esc(h.kratko)} <small>${n}</small></button>`).join('')}</div></section>
   ${TITUL.venovanie ? `<p class="w sekcia mut" style="font-style:italic">${esc(TITUL.venovanie)}</p>` : ''}</div>`;
 }
 function kategoria(k) {
   const pp = [...POD.values()].filter(p => p.kat === k.id);
-  return hlava('Rodinná kuchárka', k.nazov, k.farba, '', glyf(k.id)) + pp.map(p => { const rr = [...REC.values()].filter(r => r.pod === p.id); return rr.length ? `<section class="w sekcia f" style="--c:${farba(p.farba)}"><h2 style="color:var(--ct)">${esc(p.nazov)}</h2><ul class="zoz">${rr.map(r => riadokR(r, holy((r.info.find(i => /Spolu|Pečenie|Varenie|Dusenie|Porcie|Výťažnosť/.test(i[0])) || ['', '']).slice(0, 1).concat(' ', (r.info.find(i => /Spolu|Pečenie|Varenie|Dusenie|Porcie|Výťažnosť/.test(i[0])) || ['']).slice(1))).trim())).join('')}</ul></section>` : '' }).join('');
+  return hlava(L('Rodinná kuchárka', 'Rodinná kuchařka'), k.nazov, k.farba, '', glyf(k.id)) + pp.map(p => { const rr = [...REC.values()].filter(r => r.pod === p.id); return rr.length ? `<section class="w sekcia f" style="--c:${farba(p.farba)}"><h2 style="color:var(--ct)">${esc(p.nazov)}</h2><ul class="zoz">${rr.map(r => riadokR(r, holy((r.info.find(i => JE.zoznam.test(i[0])) || ['', '']).slice(0, 1).concat(' ', (r.info.find(i => JE.zoznam.test(i[0])) || ['']).slice(1))).trim())).join('')}</ul></section>` : '' }).join('');
 }
 const hotove = lok.get('hotove', {});
 const jeHot = (r, k) => !!hotove[r.id]?.[k];
 function surovinyHtml(r) {
   const d = davka(r), c = { i: 0, gi: r.gi, gs: r.gs, mam: new Set((d.mam || []).map(x => x.g)) }; let n = -1;
-  return `<h2>Suroviny</h2><div class="davka"><button type="button" data-dav="-1" aria-label="Menej"${d.min ? ' disabled' : ''}>−</button><output>${esc(d.text)}</output><button type="button" data-dav="1" aria-label="Viac"${d.max ? ' disabled' : ''}>+</button>${d.f !== 1 ? '<button type="button" class="zas" data-dav="0">Pôvodné</button>' : ''}</div>
-  ${d.pod ? `<p class="mut">${esc(d.pod)}</p>` : ''}${d.mam ? mamHtml(r, d) : ''}<p class="mut rada">${d.mam ? 'Ťukni na ďalšie množstvo a pridaj, čo máš.' : 'Máš niečoho menej alebo viac? Ťukni na množstvo a zadaj, koľko máš.'}</p>${d.f !== 1 ? `<p class="mut rada">Prepočítané sú suroviny aj množstvá v postupe. Teploty, časy a slovné údaje („lyžica“) sú pre pôvodnú dávku${/Rúra|Pečenie/.test(r.info.map(i => i[0]).join()) ? ', pečenie preto priebežne kontroluj' : ''}.</p>` : ''}
+  return `<h2>Suroviny</h2><div class="davka"><button type="button" data-dav="-1" aria-label="${L('Menej', 'Méně')}"${d.min ? ' disabled' : ''}>−</button><output>${esc(d.text)}</output><button type="button" data-dav="1" aria-label="${L('Viac', 'Víc')}"${d.max ? ' disabled' : ''}>+</button>${d.f !== 1 ? `<button type="button" class="zas" data-dav="0">${L('Pôvodné', 'Původní')}</button>` : ''}</div>
+  ${d.pod ? `<p class="mut">${esc(d.pod)}</p>` : ''}${d.mam ? mamHtml(r, d) : ''}<p class="mut rada">${d.mam ? L('Ťukni na ďalšie množstvo a pridaj, čo máš.', 'Ťukni na další množství a přidej, co máš.') : L('Máš niečoho menej alebo viac? Ťukni na množstvo a zadaj, koľko máš.', 'Máš něčeho méně nebo víc? Ťukni na množství a zadej, kolik máš.')}</p>${d.f !== 1 ? `<p class="mut rada">${L('Prepočítané sú suroviny aj množstvá v postupe. Teploty, časy a slovné údaje („lyžica“) sú pre pôvodnú dávku', 'Přepočítané jsou suroviny i množství v postupu. Teploty, časy a slovní údaje („lžíce“) platí pro původní dávku')}${JE.pecie.test(r.info.map(i => i[0]).join()) ? L(', pečenie preto priebežne kontroluj', ', pečení proto průběžně kontroluj') : ''}.</p>` : ''}
   ${r.sur.map(g => (g.n.length ? `<h3>${T(g.n, d.f)}</h3>` : '') + '<ul>' + g.p.map(p => { n++; const h = jeHot(r, 's' + n); return `<li class="${h ? 'hot' : ''}"><button type="button" class="fajka" data-hot="s${n}" aria-pressed="${h}" aria-label="Mám: ${esc(holy(p))}"></button><div>${(c.vaj = '', T(p, d.f, c)) + c.vaj}</div></li>` }).join('') + '</ul>').join('')}
-  <div class="pata"><button type="button" class="btn" data-donak>Pridať do nákupu</button><p>Pridá len to, čo nemáš odškrtnuté${d.mam ? ' ani zadané' : ''}.</p></div>`;
+  <div class="pata"><button type="button" class="btn" data-donak>${L('Pridať do nákupu', 'Přidat do nákupu')}</button><p>${L('Pridá len to, čo nemáš odškrtnuté', 'Přidá jen to, co nemáš odškrtnuté')}${d.mam ? ' ani zadané' : ''}.</p></div>`;
 }
 function mamHtml(r, d) {
-  const cl = x => { const g = r.gs[x.g], zv = x.h - g.b * d.f, V = h => vJedn(g.u === 'g' || g.u === 'ml' ? Math.round(h) || +des(h, 1).replace(',', '.') : h, g.u, 1), tr = zv > g.a * .02 ? `treba ${V(g.a * d.f)}${g.b > g.a ? '–' + V(g.b * d.f) : ''}, zvýši ${V(zv)}` : d.mam.length > 1 ? 'určuje dávku' : ''; return `<li><button type="button" data-mn="${x.g}"><b>${esc(menoSk(r, x.g))}</b> mám ${esc(vJedn(x.h, g.u, 1))}${tr ? `<small>${esc(tr)}</small>` : ''}</button><button type="button" class="kos" data-nemam="${x.g}" aria-label="Zrušiť: ${esc(menoSk(r, x.g))}">×</button></li>` };
-  return `<ul class="mamz">${d.mam.map(cl).join('')}</ul>${d.fc || d.cele ? `<button type="button" class="btn b2 cele" data-cele aria-pressed="${d.cele}">${d.cele ? 'Späť na ' + des(d.f0, 2) + '× dávku' : 'Len celé vajcia: ' + des(d.fc, 2) + '× dávka'}</button>` : ''}`;
+  const cl = x => { const g = r.gs[x.g], zv = x.h - g.b * d.f, V = h => vJedn(g.u === 'g' || g.u === 'ml' ? Math.round(h) || +des(h, 1).replace(',', '.') : h, g.u, 1), tr = zv > g.a * .02 ? `${L('treba', 'potřeba')} ${V(g.a * d.f)}${g.b > g.a ? '–' + V(g.b * d.f) : ''}, ${L('zvýši', 'zbude')} ${V(zv)}` : d.mam.length > 1 ? L('určuje dávku', 'určuje dávku') : ''; return `<li><button type="button" data-mn="${x.g}"><b>${esc(menoSk(r, x.g))}</b> mám ${esc(vJedn(x.h, g.u, 1))}${tr ? `<small>${esc(tr)}</small>` : ''}</button><button type="button" class="kos" data-nemam="${x.g}" aria-label="${L('Zrušiť', 'Zrušit')}: ${esc(menoSk(r, x.g))}">×</button></li>` };
+  return `<ul class="mamz">${d.mam.map(cl).join('')}</ul>${d.fc || d.cele ? `<button type="button" class="btn b2 cele" data-cele aria-pressed="${d.cele}">${d.cele ? L('Späť na ', 'Zpět na ') + des(d.f0, 2) + '× dávku' : L('Len celé vajcia: ', 'Jen celá vejce: ') + des(d.fc, 2) + '× dávka'}</button>` : ''}`;
 }
 // forma alebo plech: rovnaká výška cesta znamená plochu v pomere dávky
 function formaHtml(i, f) {
   if (!/^(Forma|Plech)$/.test(i[0]) || f === 1) return '';
   const m = holy(i.slice(1)).match(/^(\d+)(?:[\s\u00a0]*(–|×)[\s\u00a0]*(\d+))?[\s\u00a0]*cm/); if (!m) return '';
   const k = Math.sqrt(f), a = Math.round(m[1] * k), b = m[3] ? Math.round(m[3] * k) : 0; if (a === +m[1] && (!b || b === +m[3])) return '';
-  return `<small>pri tejto dávke asi ${a}${b ? m[2] === '×' ? ' × ' + b : '–' + b : ''} cm</small>`;
+  return `<small>${L('pri tejto dávke asi', 'při této dávce asi')} ${a}${b ? m[2] === '×' ? ' × ' + b : '–' + b : ''} cm</small>`;
 }
-const infoHtml = (r, f) => r.info.map(i => `<div>${i[0] && i.length > 1 ? `<dt>${esc(i[0])}</dt>` : ''}<dd>${/^(Porcie|Výťažnosť)$/.test(i[0]) ? esc(porcie(holy(i.slice(1)), f)) : i.length > 1 ? T(i.slice(1)) : esc(i[0])}${formaHtml(i, f)}</dd></div>`).join('');
+const infoHtml = (r, f) => r.info.map(i => `<div>${i[0] && i.length > 1 ? `<dt>${esc(i[0])}</dt>` : ''}<dd>${JE.davka.test(i[0]) ? esc(porcie(holy(i.slice(1)), f)) : i.length > 1 ? T(i.slice(1)) : esc(i[0])}${formaHtml(i, f)}</dd></div>`).join('');
 const krokyHtml = (r, f) => r.kroky.map((s, n) => { const h = jeHot(r, 'k' + n); return `<li class="${h ? 'hot' : ''}"><button type="button" class="num" data-hot="k${n}" aria-pressed="${h}" aria-label="Krok ${n + 1} hotový"><span>${n + 1}</span></button><div><h3>${T(s.n)}</h3>${s.p.map(x => `<p>${T(x, f)}</p>`).join('')}</div></li>` }).join('');
 function recept(r) {
   const p = POD.get(r.pod), k = KAT.find(k => k.id === p.kat), d = davka(r);
-  return hlava(k.nazov + ' · ' + p.nazov, r.nazov, p.farba, `<button type="button" class="ib" data-obl="${esc(r.id)}" aria-pressed="${!!D.oblubene[r.id]}" aria-label="Obľúbený recept">${SRD}</button>`, ikona(r.ikona)) +
-  `<article class="w f" style="--c:${farba(p.farba)}"><p class="zdroj">${T(r.zdroj)}</p>${r.unas ? `<p class="unas"><b>U nás doma:</b> ${T(r.unas)}</p>` : ''}
+  return hlava(k.nazov + ' · ' + p.nazov, r.nazov, p.farba, `<button type="button" class="ib" data-obl="${esc(r.id)}" aria-pressed="${!!D.oblubene[r.id]}" aria-label="${L('Obľúbený recept', 'Oblíbený recept')}">${SRD}</button>`, ikona(r.ikona)) +
+  `<article class="w f" style="--c:${farba(p.farba)}"${r.bezcz ? ' lang="sk"' : ''}>${r.bezcz ? '<p class="prekl" lang="cs">Tento recept zatím není přeložený, je slovensky.</p>' : r.stare ? '<p class="prekl">Slovenská verze je novější, překlad se může trochu lišit.</p>' : ''}<p class="zdroj">${T(r.zdroj)}</p>${r.unas ? `<p class="unas"><b>U nás doma:</b> ${T(r.unas)}</p>` : ''}
   <dl class="info" id="info">${infoHtml(r, d.f)}</dl>
-  <div class="telo"><section class="sur" id="suroviny">${surovinyHtml(r)}</section><section class="kroky"><h2>Postup</h2><p class="mut u">Hotový krok odškrtneš ťuknutím na číslo, čas spustí časovač.</p>${KK?.recept() ?? ''}<ol id="kroky">${krokyHtml(r, d.f)}</ol>
-  <p style="margin-top:14px"><button type="button" class="btn b2" data-zrus>Začať odznova</button></p></section></div>
-  <section class="pozn"><h2><label for="poznamka">Naše poznámky</label></h2><textarea class="pole" id="poznamka" placeholder="Napríklad: nabudúce menej cukru, piecť o 5 minút dlhšie.">${esc(D.poznamky[r.id]?.text || '')}</textarea><p class="mut" data-sync>${esc(SYNC[sync])}</p></section></article>`;
+  <div class="telo"><section class="sur" id="suroviny">${surovinyHtml(r)}</section><section class="kroky"><h2>Postup</h2><p class="mut u">${L('Hotový krok odškrtneš ťuknutím na číslo, čas spustí časovač.', 'Hotový krok odškrtneš ťuknutím na číslo, čas spustí časovač.')}</p>${KK?.recept() ?? ''}<ol id="kroky">${krokyHtml(r, d.f)}</ol>
+  <p style="margin-top:14px"><button type="button" class="btn b2" data-zrus>${L('Začať odznova', 'Začít znovu')}</button></p></section></div>
+  <section class="pozn"><h2><label for="poznamka">Naše poznámky</label></h2><textarea class="pole" id="poznamka" placeholder="${L('Napríklad: nabudúce menej cukru, piecť o 5 minút dlhšie.', 'Například: příště méně cukru, péct o 5 minut déle.')}">${esc(D.poznamky[r.id]?.text || '')}</textarea><p class="mut" data-sync>${esc(L(...SYNC[sync]))}</p></section></article>`;
 }
 function oblubene() {
   const rr = [...REC.values()].filter(r => D.oblubene[r.id]);
-  return `<div class="w uvod"><h1>Obľúbené</h1></div><div class="w">${rr.length ? `<ul class="zoz">${rr.map(r => riadokR(r)).join('')}</ul>` : '<div class="prazdne"><h2>Zatiaľ tu nič nie je</h2><p>Otvor recept a ťukni na srdiečko vpravo hore.</p></div>'}${KK?.nastavenia() ?? ''}</div>`;
+  return `<div class="w uvod">${hore()}<h1>${L('Obľúbené', 'Oblíbené')}</h1></div><div class="w">${rr.length ? `<ul class="zoz">${rr.map(r => riadokR(r)).join('')}</ul>` : `<div class="prazdne"><h2>${L('Zatiaľ tu nič nie je', 'Zatím tu nic není')}</h2><p>${L('Otvor recept a ťukni na srdiečko vpravo hore.', 'Otevři recept a ťukni na srdíčko vpravo nahoře.')}</p></div>`}${KK?.nastavenia() ?? ''}</div>`;
 }
 function nakupSkup() {
   const sk = new Map;
   for (const [id, x] of Object.entries(D.nakup).sort((a, b) => (a[1].cas || 0) - (b[1].cas || 0) || a[0].localeCompare(b[0], 'sk', { numeric: true }))) { const h = HES.get(STI.get(x.sur)), k = h ? h.kap : ''; if (!sk.has(k)) sk.set(k, []); sk.get(k).push([id, x, h]) }
-  return [...KAP.keys(), ''].filter(k => sk.has(k)).map(k => [k ? POD.get(k).nazov : 'Ostatné', sk.get(k), k ? POD.get(k).farba : '#546E7A']);
+  return [...KAP.keys(), ''].filter(k => sk.has(k)).map(k => [k ? POD.get(k).nazov : L('Ostatné', 'Ostatní'), sk.get(k), k ? POD.get(k).farba : '#546E7A']);
 }
 function nakupZoz() {
-  const s = nakupSkup(); if (!s.length) return '<div class="prazdne"><h2>Zoznam je prázdny</h2><p>V recepte odškrtni, čo máš doma, a zvyšok pridaj jedným ťuknutím. Pri surovinách uvidíš aj francúzsky názov.</p></div>';
-  return s.map(([n, p]) => `<h2>${esc(n)}</h2><ul>${p.map(([id, x, h]) => `<li class="${x.hotovo ? 'hot' : ''}"><button type="button" class="fajka" data-kup="${esc(id)}" aria-pressed="${!!x.hotovo}" aria-label="Kúpené: ${esc(x.text)}"></button><div>${esc(x.text)}<small>${h ? `<em lang="fr">${esc(h.fr)}</em>` : ''}${h && x.recept ? ' · ' : ''}${esc(REC.get(x.recept)?.nazov || '')}</small></div><button type="button" class="kos" data-prec="${esc(id)}" aria-label="Odstrániť ${esc(x.text)}">×</button></li>`).join('')}</ul>`).join('') +
-  `<div class="akcie">${KK && navigator.share ? '<button type="button" class="btn" data-posli>Poslať zoznam</button>' : ''}<button type="button" class="btn b2" data-kopia>Kopírovať zoznam</button><button type="button" class="btn b2" data-vycisti="1">Vymazať kúpené</button><button type="button" class="btn b2" data-vycisti="0">Vymazať všetko</button></div>`;
+  const s = nakupSkup(); if (!s.length) return `<div class="prazdne"><h2>${L('Zoznam je prázdny', 'Seznam je prázdný')}</h2><p>${L('V recepte odškrtni, čo máš doma, a zvyšok pridaj jedným ťuknutím. Pri surovinách uvidíš aj francúzsky názov.', 'V receptu odškrtni, co máš doma, a zbytek přidej jedním ťuknutím. U surovin uvidíš i francouzský název.')}</p></div>`;
+  return s.map(([n, p]) => `<h2>${esc(n)}</h2><ul>${p.map(([id, x, h]) => `<li class="${x.hotovo ? 'hot' : ''}"><button type="button" class="fajka" data-kup="${esc(id)}" aria-pressed="${!!x.hotovo}" aria-label="${L('Kúpené', 'Koupeno')}: ${esc(x.text)}"></button><div>${esc(x.text)}<small>${h ? `<em lang="fr">${esc(h.fr)}</em>` : ''}${h && x.recept ? ' · ' : ''}${esc(REC.get(x.recept)?.nazov || '')}</small></div><button type="button" class="kos" data-prec="${esc(id)}" aria-label="${L('Odstrániť', 'Odstranit')} ${esc(x.text)}">×</button></li>`).join('')}</ul>`).join('') +
+  `<div class="akcie">${KK && navigator.share ? `<button type="button" class="btn" data-posli>${L('Poslať zoznam', 'Poslat seznam')}</button>` : ''}<button type="button" class="btn b2" data-kopia>${L('Kopírovať zoznam', 'Kopírovat seznam')}</button><button type="button" class="btn b2" data-vycisti="1">${L('Vymazať kúpené', 'Vymazat koupené')}</button><button type="button" class="btn b2" data-vycisti="0">${L('Vymazať všetko', 'Vymazat všechno')}</button></div>`;
 }
-const nakup = () => `<div class="w uvod nak f" style="--c:#2C6E63"><h1>Nákup</h1><form id="pridaj"><input class="pole" id="novapol" autocomplete="off" aria-label="Pridať položku" placeholder="Pridaj položku" value="${esc(lok.get('novapol', ''))}"><button class="btn">Pridať</button></form><div id="nakzoz">${nakupZoz()}</div><p class="mut" style="font-size:15px;margin-top:18px;font-style:normal" data-sync>${esc(SYNC[sync])}</p></div>`;
+const nakup = () => `<div class="w uvod nak f" style="--c:#2C6E63">${hore()}<h1>Nákup</h1><form id="pridaj"><input class="pole" id="novapol" autocomplete="off" aria-label="${L('Pridať položku', 'Přidat položku')}" placeholder="${L('Pridaj položku', 'Přidej položku')}" value="${esc(lok.get('novapol', ''))}"><button class="btn">${L('Pridať', 'Přidat')}</button></form><div id="nakzoz">${nakupZoz()}</div><p class="mut" style="font-size:15px;margin-top:18px;font-style:normal" data-sync>${esc(L(...SYNC[sync]))}</p></div>`;
 function slovnik() {
-  return `<div class="w uvod"><h1>Slovník surovín</h1><p>slovensky, česky, anglicky, francúzsky</p><input class="pole" id="hladajs" type="search" autocomplete="off" aria-label="Hľadať surovinu" placeholder="Názov z obalu alebo z pultu" value="${esc(hladaneS)}"></div><div id="vys">${vysledky(hladaneS, 1)}</div>
-  <div id="bezhl" class="pasy"${hladaneS.trim() ? ' hidden' : ''}>${[...KAP.keys()].map(id => pas('k-' + slug(id), POD.get(id).nazov, mnoz([...HES.values()].filter(h => h.kap === id).length, 'surovina', 'suroviny', 'surovín'), POD.get(id).farba, '')).join('')}</div>`;
+  return `<div class="w uvod">${hore()}<h1>${L('Slovník surovín', 'Slovník surovin')}</h1><p>${L('slovensky, česky, anglicky, francúzsky', 'česky, slovensky, anglicky, francouzsky')}</p><input class="pole" id="hladajs" type="search" autocomplete="off" aria-label="${L('Hľadať surovinu', 'Hledat surovinu')}" placeholder="${L('Názov z obalu alebo z pultu', 'Název z obalu nebo z pultu')}" value="${esc(hladaneS)}"></div><div id="vys">${vysledky(hladaneS, 1)}</div>
+  <div id="bezhl" class="pasy"${hladaneS.trim() ? ' hidden' : ''}>${[...KAP.keys()].map(id => pas('k-' + slug(id), POD.get(id).nazov, mnoz([...HES.values()].filter(h => h.kap === id).length, ...L(['surovina', 'suroviny', 'surovín'], ['surovina', 'suroviny', 'surovin'])), POD.get(id).farba, '')).join('')}</div>`;
 }
 function kapitola(k) {
-  const cast = o => typeof o === 'string' ? heslo(HES.get(o)) : o.typ === 'pod' ? `<h3 class="ps">${esc(o.n)}</h3>` : o.typ === 'text' ? `<p class="mut" style="font-size:15px;margin-top:10px">${T(o.t)}</p>` : o.typ === 'tab' ? `<div class="scroll"><table><thead><tr>${o.h.map(b => `<th>${esc(b)}</th>`).join('')}</tr></thead><tbody>${o.r.map(r => `<tr>${r.map(b => `<td>${T(b)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="tip"><h3>Dobré vedieť</h3>${o.t.length > 1 ? `<ul>${o.t.map(x => `<li>${T(x)}</li>`).join('')}</ul>` : `<p>${T(o.t[0])}</p>`}</div>`;
+  const cast = o => typeof o === 'string' ? heslo(HES.get(o)) : o.typ === 'pod' ? `<h3 class="ps">${esc(o.n)}</h3>` : o.typ === 'text' ? `<p class="mut" style="font-size:15px;margin-top:10px">${T(o.t)}</p>` : o.typ === 'tab' ? `<div class="scroll"><table><thead><tr>${o.h.map(b => `<th>${esc(b)}</th>`).join('')}</tr></thead><tbody>${o.r.map(r => `<tr>${r.map(b => `<td>${T(b)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<div class="tip"><h3>${L('Dobré vedieť', 'Dobré vědět')}</h3>${o.t.length > 1 ? `<ul>${o.t.map(x => `<li>${T(x)}</li>`).join('')}</ul>` : `<p>${T(o.t[0])}</p>`}</div>`;
   const p = POD.get(k.id);
-  return hlava('Slovník surovín', p.nazov, p.farba) + `<div class="w kap f" style="--c:${farba(p.farba)}"><p class="zdroj">${T(k.uvod)}</p>${k.sezona ? `<details style="margin-top:12px"><summary class="u" style="min-height:44px;padding:10px 0;cursor:pointer">Ako čítať sezónu</summary><p class="mut" style="font-size:16px">${T(k.sezona)}</p></details>` : ''}${k.casti.map(c => c.obsah ? `<h2>${esc(c.n)}</h2>${c.obsah.map(cast).join('')}` : cast(c)).join('')}</div>`;
+  return hlava(L('Slovník surovín', 'Slovník surovin'), p.nazov, p.farba) + `<div class="w kap f" style="--c:${farba(p.farba)}">${k.bezcz ? '<p class="prekl">Názvy jsou česky, poznámky zatím slovensky.</p>' : ''}<p class="zdroj">${T(k.uvod)}</p>${k.sezona ? `<details style="margin-top:12px"><summary class="u" style="min-height:44px;padding:10px 0;cursor:pointer">${L('Ako čítať sezónu', 'Jak číst sezónu')}</summary><p class="mut" style="font-size:16px">${T(k.sezona)}</p></details>` : ''}${k.casti.map(c => c.obsah ? `<h2>${esc(c.n)}</h2>${c.obsah.map(cast).join('')}` : cast(c)).join('')}</div>`;
 }
 function otvorSur(st) {
   const h = HES.get(STI.get(st)); if (!h) return; const rr = [...(POUZ.get(h.id) || [])].map(i => REC.get(i)), d = $('#list');
-  d.innerHTML = `<div class="li f" style="--c:${farba(POD.get(h.kap).farba)}"><div class="vrch"><h2>${esc(h.sk)}${h.upr ? ` <span class="mut" style="font-size:18px;font-weight:500">(${esc(h.upr)})</span>` : ''}</h2><button type="button" class="btn b2" data-zavri autofocus>Zavrieť</button></div>
-  <dl><dt>FR</dt><dd class="fr" lang="fr">${esc(h.fr)}</dd><dt>CZ</dt><dd>${esc(h.cz)}</dd><dt>EN</dt><dd lang="en">${esc(h.en)}</dd>${h.sez ? `<dt>Sezóna</dt><dd>${esc(h.sez)}${vSezone(h) ? ' <b style="color:var(--ct)">(práve teraz)</b>' : ''}</dd>` : ''}</dl>${h.pozn ? `<p>${T(h.pozn)}</p>` : ''}
-  <p style="margin-top:16px"><button type="button" class="btn" data-nakh="${esc(h.id)}">Pridať do nákupu</button></p>${rr.length ? `<h3>Recepty s touto surovinou</h3><ul class="zoz" style="display:block">${rr.map(r => riadokR(r)).join('')}</ul>` : ''}</div>`;
+  d.innerHTML = `<div class="li f" style="--c:${farba(POD.get(h.kap).farba)}"><div class="vrch"><h2>${esc(h.meno)}${h.upr ? ` <span class="mut" style="font-size:18px;font-weight:500">(${esc(h.upr)})</span>` : ''}</h2><button type="button" class="btn b2" data-zavri autofocus>${L('Zavrieť', 'Zavřít')}</button></div>
+  <dl><dt>FR</dt><dd class="fr" lang="fr">${esc(h.fr)}</dd><dt>${L('CZ', 'SK')}</dt><dd>${esc(L(h.cz, h.sk))}</dd><dt>EN</dt><dd lang="en">${esc(h.en)}</dd>${h.sez ? `<dt>Sezóna</dt><dd>${esc(h.sez)}${vSezone(h) ? ` <b style="color:var(--ct)">${L('(práve teraz)', '(právě teď)')}</b>` : ''}</dd>` : ''}</dl>${h.pozn ? `<p>${T(h.pozn)}</p>` : ''}
+  <p style="margin-top:16px"><button type="button" class="btn" data-nakh="${esc(h.id)}">${L('Pridať do nákupu', 'Přidat do nákupu')}</button></p>${rr.length ? `<h3>Recepty s touto surovinou</h3><ul class="zoz" style="display:block">${rr.map(r => riadokR(r)).join('')}</ul>` : ''}</div>`;
   d.classList.remove('hore'); if (!d.open) d.showModal(); d.scrollTop = 0;
 }
 
@@ -267,10 +282,10 @@ const mmss = s => (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s 
 function pip() { if (!zvuk) return; try { for (let i = 0; i < 3; i++) { const o = zvuk.createOscillator(), g = zvuk.createGain(), t = zvuk.currentTime + i * .22; o.frequency.value = 880; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .18); o.connect(g).connect(zvuk.destination); o.start(t); o.stop(t + .2) } } catch {} }
 function tik() {
   const c = $('#casy'), n = Date.now(); let kon = false;
-  if (c.children.length !== tim.length || [...c.children].some((e, i) => e.dataset.id != tim[i].id)) { c.textContent = ''; for (const t of tim) { const e = document.createElement('div'); e.className = 'tm'; e.dataset.id = t.id; e.innerHTML = '<span></span><b></b><button type="button" data-stop>Zrušiť</button>'; e.firstChild.textContent = t.nazov; c.append(e) } }
-  tim.forEach((t, i) => { const z = Math.max(0, Math.ceil((t.koniec - n) / 1000)), e = c.children[i], k = !z; e.children[1].textContent = k ? 'Hotovo' : mmss(z); if (k && !e.classList.contains('kon')) { e.classList.add('kon'); e.children[2].textContent = 'Zastaviť' } if (k && n - t.koniec < 60000) kon = true });
+  if (c.children.length !== tim.length || [...c.children].some((e, i) => e.dataset.id != tim[i].id)) { c.textContent = ''; for (const t of tim) { const e = document.createElement('div'); e.className = 'tm'; e.dataset.id = t.id; e.innerHTML = `<span></span><b></b><button type="button" data-stop>${L('Zrušiť', 'Zrušit')}</button>`; e.firstChild.textContent = t.nazov; c.append(e) } }
+  tim.forEach((t, i) => { const z = Math.max(0, Math.ceil((t.koniec - n) / 1000)), e = c.children[i], k = !z; e.children[1].textContent = k ? 'Hotovo' : mmss(z); if (k && !e.classList.contains('kon')) { e.classList.add('kon'); e.children[2].textContent = L('Zastaviť', 'Zastavit') } if (k && n - t.koniec < 60000) kon = true });
   if (kon && Math.floor(n / 1000) % 2 === 0) { pip(); try { navigator.vibrate?.(300) } catch {} }
-  document.title = tim.length ? (kon ? 'Hotovo!' : mmss(Math.max(0, Math.ceil((Math.min(...tim.map(t => t.koniec)) - n) / 1000)))) + ' · Rodinná kuchárka' : 'Rodinná kuchárka';
+  document.title = tim.length ? (kon ? 'Hotovo!' : mmss(Math.max(0, Math.ceil((Math.min(...tim.map(t => t.koniec)) - n) / 1000)))) + ' · ' + L('Rodinná kuchárka', 'Rodinná kuchařka') : L('Rodinná kuchárka', 'Rodinná kuchařka');
   document.body.style.setProperty('--tm', tim.length * 64 + 'px');
   clearTimeout(tikT); if (tim.length) tikT = setTimeout(tik, 1000 - n % 1000 + 5);
 }
@@ -300,25 +315,26 @@ let mnO = null;
 function otvorMn(i) {
   const r = teraz(), g = r.gs[i], d = $('#list'), stare = mamV(r).find(x => x.g === i), velke = (g.u === 'g' || g.u === 'ml'), V = { g: 'kg', ml: 'l' }[g.u], uV = velke && (stare ? stare.h : g.a) >= 1000;
   mnO = { r, i };
-  d.innerHTML = `<form class="li f" id="mnform" style="--c:${farba(POD.get(r.pod).farba)}"><div class="vrch"><h2>Koľko toho máš?</h2><button type="button" class="btn b2" data-zavri>Zavrieť</button></div>
-  <p style="margin-top:8px">V recepte: ${esc(g.t.join(' + '))}${g.t.length > 1 ? `, <b>spolu ${esc(vJedn(g.a, g.u, 1))}${g.b > g.a ? '–' + esc(vJedn(g.b, g.u, 1)) : ''}</b>` : ''}</p>
-  <div class="mnr"><input class="pole" id="mnpol" inputmode="${velke ? 'decimal' : 'text'}" autocomplete="off" aria-label="Koľko mám" value="${stare ? esc(velke ? des(stare.h / (uV ? 1000 : 1), 3) : zlomok(stare.h)) : ''}" placeholder="${esc(velke ? des(g.a / (uV ? 1000 : 1), 3) : zlomok(g.a))}">${velke ? `<select class="pole" id="mnj" aria-label="Jednotka"><option value="1">${g.u}</option><option value="1000"${uV ? ' selected' : ''}>${V}</option></select>` : g.u ? `<span class="u">${g.u}</span>` : ''}</div>
-  <p id="mnn" class="mut" aria-live="polite">Zvyšok receptu sa prepočíta podľa toho.</p>
-  <div class="akcie" style="margin-top:16px"><button class="btn">Prepočítať</button>${stare ? '<button type="button" class="btn b2" data-nemam="' + i + '">Zrušiť túto surovinu</button>' : ''}</div></form>`;
+  d.innerHTML = `<form class="li f" id="mnform" style="--c:${farba(POD.get(r.pod).farba)}"><div class="vrch"><h2>${L('Koľko toho máš?', 'Kolik toho máš?')}</h2><button type="button" class="btn b2" data-zavri>${L('Zavrieť', 'Zavřít')}</button></div>
+  <p style="margin-top:8px">${L('V recepte', 'V receptu')}: ${esc(g.t.join(' + '))}${g.t.length > 1 ? `, <b>${L('spolu', 'celkem')} ${esc(vJedn(g.a, g.u, 1))}${g.b > g.a ? '–' + esc(vJedn(g.b, g.u, 1)) : ''}</b>` : ''}</p>
+  <div class="mnr"><input class="pole" id="mnpol" inputmode="${velke ? 'decimal' : 'text'}" autocomplete="off" aria-label="${L('Koľko mám', 'Kolik mám')}" value="${stare ? esc(velke ? des(stare.h / (uV ? 1000 : 1), 3) : zlomok(stare.h)) : ''}" placeholder="${esc(velke ? des(g.a / (uV ? 1000 : 1), 3) : zlomok(g.a))}">${velke ? `<select class="pole" id="mnj" aria-label="Jednotka"><option value="1">${g.u}</option><option value="1000"${uV ? ' selected' : ''}>${V}</option></select>` : g.u ? `<span class="u">${g.u}</span>` : ''}</div>
+  <p id="mnn" class="mut" aria-live="polite">${L('Zvyšok receptu sa prepočíta podľa toho.', 'Zbytek receptu se přepočítá podle toho.')}</p>
+  <div class="akcie" style="margin-top:16px"><button class="btn">${L('Prepočítať', 'Přepočítat')}</button>${stare ? `<button type="button" class="btn b2" data-nemam="${i}">${L('Zrušiť túto surovinu', 'Zrušit tuto surovinu')}</button>` : ''}</div></form>`;
   d.classList.add('hore'); if (!d.open) d.showModal(); $('#mnpol').focus(); $('#mnpol').select();
 }
 function mnCita() { const h = cisloZ($('#mnpol').value) * +($('#mnj')?.value || 1), g = mnO.r.gs[mnO.i], p = pomer(g, h); return h > 0 && p >= .02 && p <= 50 ? { g: mnO.i, h, b: g.a } : null }
 function mnNahlad() {
-  const x = mnCita(), e = $('#mnn'), { r, i } = mnO; if (!x) return e.textContent = cisloZ($('#mnpol').value) > 0 ? 'To je oproti receptu príliš málo alebo príliš veľa. Skontroluj číslo a jednotku.' : $('#mnpol').value.trim() ? 'Zadaj množstvo ako číslo, napríklad 200 alebo 0,5.' : 'Zvyšok receptu sa prepočíta podľa toho.';
+  const x = mnCita(), e = $('#mnn'), { r, i } = mnO; if (!x) return e.textContent = cisloZ($('#mnpol').value) > 0 ? L('To je oproti receptu príliš málo alebo príliš veľa. Skontroluj číslo a jednotku.', 'To je oproti receptu příliš málo nebo příliš mnoho. Zkontroluj číslo a jednotku.') : $('#mnpol').value.trim() ? L('Zadaj množstvo ako číslo, napríklad 200 alebo 0,5.', 'Zadej množství jako číslo, například 200 nebo 0,5.') : L('Zvyšok receptu sa prepočíta podľa toho.', 'Zbytek receptu se přepočítá podle toho.');
   const s = spocitaj(r, [...mamV(r).filter(m => m.g !== i), x], false);
-  e.textContent = 'Vyjde ' + des(s.f0, 2) + '× dávka.' + (s.urci !== i ? ' V pomere máš najmenej: ' + menoSk(r, s.urci) + '.' : '');
+  e.textContent = 'Vyjde ' + des(s.f0, 2) + '× dávka.' + (s.urci !== i ? L(' V pomere máš najmenej: ', ' V poměru máš nejméně: ') + menoSk(r, s.urci) + '.' : '');
 }
 const prvaSur = ns => { for (const n of ns) if (Array.isArray(n)) { if (n[0] === 's') return n[1]; const x = prvaSur(n.slice(1)); if (x) return x } return '' };
 
 document.addEventListener('click', e => {
   if (e.target.id === 'list') return e.target.close();
   const b = e.target.closest('button'); if (!b) return; const s = b.dataset;
-  if ('spat' in s) { if (zas.length > 1) history.back(); else { const x = teraz(); location.hash = x?.typ === 'recept' ? 'k-' + slug(POD.get(x.pod).kat) : x?.typ === 'kap' ? 'slovnik' : 'recepty' } }
+  if (s.jaz) { if (s.jaz !== jaz) { const y = scrollY; jaz = s.jaz; lok.set('jaz', jaz); zostav(); kresli(); tik(); scrollTo(0, y); $(`[data-jaz="${jaz}"]`)?.focus({ preventScroll: true }) } }
+  else if ('spat' in s) { if (zas.length > 1) history.back(); else { const x = teraz(); location.hash = x?.typ === 'recept' ? 'k-' + slug(POD.get(x.pod).kat) : x?.typ === 'kap' ? 'slovnik' : 'recepty' } }
   else if ('zavri' in s) $('#list').close();
   else if (s.mn) otvorMn(+s.mn);
   else if (s.nemam) { const r = teraz(), m = mamV(r).filter(x => x.g !== +s.nemam); $('#list').close(); ulozDavku(r, m.length ? { mam: m, cele: davky[r.id].cele } : null) }
@@ -328,7 +344,7 @@ document.addEventListener('click', e => {
   else if ('stop' in s) { const id = +b.parentNode.dataset.id; tim = tim.filter(t => t.id !== id); lok.set('tim', tim); tik() }
   else if (s.obl) { const v = !D.oblubene[s.obl]; poloz('oblubene', s.obl, v ? { cas: Date.now() } : null); b.setAttribute('aria-pressed', v) }
   else if (s.hot) { const r = teraz(), h = hotove[r.id] ??= {}, v = !h[s.hot]; if (v) h[s.hot] = 1; else delete h[s.hot]; lok.set('hotove', hotove); b.setAttribute('aria-pressed', v); b.closest('li').classList.toggle('hot', v) }
-  else if ('zrus' in s) { const r = teraz(), st = hotove[r.id]; delete hotove[r.id]; lok.set('hotove', hotove); kresli(); hlaska('Odškrtnutia sú zrušené.', 'Vrátiť', () => { if (st) hotove[r.id] = st; lok.set('hotove', hotove); if (teraz() === r) kresli() }) }
+  else if ('zrus' in s) { const r = teraz(), st = hotove[r.id]; delete hotove[r.id]; lok.set('hotove', hotove); kresli(); hlaska(L('Odškrtnutia sú zrušené.', 'Odškrtnutí jsou zrušená.'), L('Vrátiť', 'Vrátit'), () => { if (st) hotove[r.id] = st; lok.set('hotove', hotove); if (teraz() === r) kresli() }) }
   else if (s.dav) {
     const r = teraz(), d = davka(r), k = +s.dav, st = davky[r.id];
     if (d.mam && k) {   // z „mám“ späť na celé porcie alebo polovice dávky
@@ -336,18 +352,18 @@ document.addEventListener('click', e => {
       davky[r.id] = z ? v : v / 2;
     } else if (!k) delete davky[r.id]; else davky[r.id] = d.z ? d.p + k : d.p + k * .5;
     if (davka(r).f === 1) delete davky[r.id]; ulozDavku(r, davky[r.id]);
-    if (d.mam) hlaska('Zadané suroviny sú zrušené.', 'Vrátiť', () => ulozDavku(r, st));
+    if (d.mam) hlaska(L('Zadané suroviny sú zrušené.', 'Zadané suroviny jsou zrušené.'), L('Vrátiť', 'Vrátit'), () => ulozDavku(r, st));
     $(`[data-dav="${k || 1}"]:not(:disabled)`)?.focus({ preventScroll: true });
   }
-  else if ('donak' in s) { const r = teraz(), d = davka(r), f = d.f, c = { i: 0, gi: r.gi, gs: r.gs, mam: new Set, vaj: '' }, mam = new Set((d.mam || []).map(m => m.g)); let n = -1, p = 0; const cas = Date.now(); for (const g of r.sur) for (const x of g.p) { n++; const i0 = c.i, ht = T(x, f, c); if (jeHot(r, 's' + n) || c.i > i0 && mam.has(r.gi[i0])) continue; const div = document.createElement('div'); div.innerHTML = ht; poloz('nakup', r.id + '-' + n, { text: div.textContent, sur: prvaSur(x), recept: r.id, cas }); p++ } hlaska(p ? 'V nákupe: ' + mnoz(p, 'položka', 'položky', 'položiek') + '.' : 'Všetko máš odškrtnuté.', p ? 'Otvoriť' : '', () => location.hash = 'nakup') }
-  else if (s.nakh) { const h = HES.get(s.nakh); poloz('nakup', 'h-' + h.id, { text: h.sk + (h.upr ? ` (${h.upr})` : ''), sur: h.id, cas: Date.now() }); $('#list').close(); hlaska('Pridané do nákupu: ' + h.sk + '.') }
+  else if ('donak' in s) { const r = teraz(), d = davka(r), f = d.f, c = { i: 0, gi: r.gi, gs: r.gs, mam: new Set, vaj: '' }, mam = new Set((d.mam || []).map(m => m.g)); let n = -1, p = 0; const cas = Date.now(); for (const g of r.sur) for (const x of g.p) { n++; const i0 = c.i, ht = T(x, f, c); if (jeHot(r, 's' + n) || c.i > i0 && mam.has(r.gi[i0])) continue; const div = document.createElement('div'); div.innerHTML = ht; poloz('nakup', r.id + '-' + n, { text: div.textContent, sur: prvaSur(x), recept: r.id, cas }); p++ } hlaska(p ? L('V nákupe: ', 'V nákupu: ') + mnoz(p, ...L(['položka', 'položky', 'položiek'], ['položka', 'položky', 'položek'])) + '.' : L('Všetko máš odškrtnuté.', 'Všechno máš odškrtnuté.'), p ? L('Otvoriť', 'Otevřít') : '', () => location.hash = 'nakup') }
+  else if (s.nakh) { const h = HES.get(s.nakh); poloz('nakup', 'h-' + h.id, { text: h.meno + (h.upr ? ` (${h.upr})` : ''), sur: h.id, cas: Date.now() }); $('#list').close(); hlaska(L('Pridané do nákupu: ', 'Přidáno do nákupu: ') + h.meno + '.') }
   else if (s.kup) { const x = D.nakup[s.kup]; if (!x) return; const v = !x.hotovo; poloz('nakup', s.kup, { ...x, hotovo: v }); b.setAttribute('aria-pressed', v); b.closest('li').classList.toggle('hot', v) }
   else if (s.prec) { zmaz([s.prec]) }
   else if (s.vycisti) zmaz(Object.keys(D.nakup).filter(k => s.vycisti === '0' || D.nakup[k].hotovo));
-  else if ('kopia' in s || 'posli' in s) { const t = nakupSkup().map(([n, p]) => { const z = p.filter(x => !x[1].hotovo); return z.length ? n + '\n' + z.map(([, x, h]) => '- ' + x.text + (h ? ' (' + h.fr + ')' : '')).join('\n') : '' }).filter(Boolean).join('\n\n'); if ('posli' in s) return void navigator.share({ text: t }).catch(() => {}); Promise.resolve().then(() => navigator.clipboard.writeText(t)).then(() => hlaska('Zoznam je skopírovaný.'), () => hlaska('Kopírovanie tu nie je povolené.')) }
+  else if ('kopia' in s || 'posli' in s) { const t = nakupSkup().map(([n, p]) => { const z = p.filter(x => !x[1].hotovo); return z.length ? n + '\n' + z.map(([, x, h]) => '- ' + x.text + (h ? ' (' + h.fr + ')' : '')).join('\n') : '' }).filter(Boolean).join('\n\n'); if ('posli' in s) return void navigator.share({ text: t }).catch(() => {}); Promise.resolve().then(() => navigator.clipboard.writeText(t)).then(() => hlaska(L('Zoznam je skopírovaný.', 'Seznam je zkopírovaný.')), () => hlaska(L('Kopírovanie tu nie je povolené.', 'Kopírování tu není povolené.'))) }
   else if ('znova' in s) start();
 });
-function zmaz(ids) { if (!ids.length) return hlaska('Nič nie je odškrtnuté.'); const st = ids.map(i => [i, D.nakup[i]]); ids.forEach(i => poloz('nakup', i, null)); $('#nakzoz').innerHTML = nakupZoz(); hlaska('Vymazané: ' + mnoz(ids.length, 'položka', 'položky', 'položiek') + '.', 'Vrátiť', () => { st.forEach(([i, x]) => poloz('nakup', i, x)); if (cesta === 'nakup') $('#nakzoz').innerHTML = nakupZoz() }) }
+function zmaz(ids) { if (!ids.length) return hlaska(L('Nič nie je odškrtnuté.', 'Nic není odškrtnuté.')); const st = ids.map(i => [i, D.nakup[i]]); ids.forEach(i => poloz('nakup', i, null)); $('#nakzoz').innerHTML = nakupZoz(); hlaska(L('Vymazané: ', 'Vymazáno: ') + mnoz(ids.length, ...L(['položka', 'položky', 'položiek'], ['položka', 'položky', 'položek'])) + '.', L('Vrátiť', 'Vrátit'), () => { st.forEach(([i, x]) => poloz('nakup', i, x)); if (cesta === 'nakup') $('#nakzoz').innerHTML = nakupZoz() }) }
 let pozT;
 document.addEventListener('input', e => {
   const v = e.target.value; if (e.target.id === 'mnpol' || e.target.id === 'mnj') return mnNahlad();
@@ -355,24 +371,43 @@ document.addEventListener('input', e => {
   if (e.target.id === 'novapol') lok.set('novapol', v);
   if (e.target.id === 'poznamka') { const id = teraz().id; clearTimeout(pozT); const u = () => poloz('poznamky', id, v.trim() ? { text: v.slice(0, 20000), cas: Date.now() } : null); D.poznamky[id] = { text: v }; lok.set('D', D); if (KK) { clearTimeout(pozT); pozT = setTimeout(() => { if (!v.trim()) delete D.poznamky[id]; lok.set('D', D) }, 800); return } caka['poznamky/' + id] = v.trim() ? { text: v.slice(0, 20000), cas: Date.now() } : 0; lok.set('caka', caka); pozT = setTimeout(u, 800) }
 });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'mnform') { const x = mnCita(), r = mnO.r; if (!x) return mnNahlad(), $('#mnpol').focus(); ulozDavku(r, { mam: [...mamV(r).filter(m => m.g !== x.g), x], cele: false }); return $('#list').close() } const i = $('#novapol'), t = i.value.trim(); if (!t) return; const x = hladaj(t), h = x?.h.find(h => nrm(h.sk) === nrm(t)); poloz('nakup', 'x-' + Date.now().toString(36), { text: t.slice(0, 300), sur: h?.id || '', cas: Date.now() }); i.value = ''; lok.set('novapol', ''); $('#nakzoz').innerHTML = nakupZoz(); i.focus() });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'mnform') { const x = mnCita(), r = mnO.r; if (!x) return mnNahlad(), $('#mnpol').focus(); ulozDavku(r, { mam: [...mamV(r).filter(m => m.g !== x.g), x], cele: false }); return $('#list').close() } const i = $('#novapol'), t = i.value.trim(); if (!t) return; const x = hladaj(t), h = x?.h.find(h => [h.sk, h.cz].some(m => nrm(m) === nrm(t))); poloz('nakup', 'x-' + Date.now().toString(36), { text: t.slice(0, 300), sur: h?.id || '', cas: Date.now() }); i.value = ''; lok.set('novapol', ''); $('#nakzoz').innerHTML = nakupZoz(); i.focus() });
+
+// ---------- zostaví dáta v zvolenom jazyku; štítky, čísla a poradie krokov sú v oboch rovnaké
+const slova = t => nrm(t).replace(/[^a-z0-9]+/g, ' ');
+function zostav() {
+  const { a, b, t, c } = DATA, C = jaz === 'cz' ? c : null;
+  TITUL = C?.titul || t || {}; KAT.length = 0; for (const m of [POD, REC, KAP, HES, STI, CESTA, POUZ]) m.clear();
+  document.documentElement.lang = L('sk', 'cs');
+  document.querySelectorAll('nav [data-cz]').forEach(e => e.textContent = L(e.dataset.sk, e.dataset.cz));
+  const cs = (x, y) => x.localeCompare(y, L('sk', 'cs')), recepty = [];
+  for (const x of a)
+    if (x.typ === 'kat') { const k = { ...x, nazov: C?.kat[x.id] || x.nazov }; KAT.push(k); CESTA.set('k-' + slug(k.id), k) }
+    else if (x.typ === 'pod') POD.set(x.id, { ...x, nazov: C?.pod[x.id] || x.nazov });
+    else { const p = C?.r[x.id]; recepty.push(p ? { ...x, ...p, stare: c.stare.includes(x.id) } : { ...x, bezcz: !!C }) }
+  if (C) recepty.sort((x, y) => x.pod === y.pod ? cs(x.nazov, y.nazov) : 0);   // v slovenčine je poradie už správne
+  for (const r of recepty) { REC.set(r.id, r); CESTA.set('r-' + slug(r.id), r) }
+  for (const x of b) {
+    if (x.typ === 'kap') { const k = C ? C.kap[x.id] ? { ...x, ...C.kap[x.id] } : { ...x, bezcz: true } : x; KAP.set(k.id, k); CESTA.set('k-' + slug(k.id), k); continue }
+    const h = { ...x, ...(C?.h[x.id] || {}) }; h.meno = velke(L(h.sk, h.cz)); h.kratko = h.meno.split(/[;(,]/)[0].trim();
+    HES.set(h.id, h); [h.id, ...(h.alias || [])].forEach(s => STI.set(s, h.id)); h.h1 = slova([h.sk, h.cz, h.en, h.fr].join(' ')); h.h2 = slova(h.pozn ? holy(h.pozn) : '');
+  }
+  for (const x of a) if (x.typ === 'recept') {   // hľadá sa v oboch jazykoch naraz, ukáže sa názov v zvolenom
+    const r = REC.get(x.id), p = c?.r[x.id], ukaz = r.sur.flatMap(g => g.p); r.hn = slova(x.nazov + ' ' + (p?.nazov || '')); r.hs = [];
+    for (const v of p ? [x, p] : [x]) v.sur.flatMap(g => g.p).forEach((l, n) => {
+      r.hs.push([slova(holy(l)), holy(ukaz[n]).replace(/^[\d½¼¾,–\s]+(?:(?:kg|g|ml|l|PL|ČL)(?=\s))?\s*/, '').split(/[,(]/)[0].trim()]);
+      const od = ns => ns.forEach(n => { if (!Array.isArray(n)) return; if (n[0] === 's') { const h = HES.get(STI.get(n[1])); r.hs.push([h.h1, h.kratko.toLowerCase(), 1]); if (!POUZ.has(h.id)) POUZ.set(h.id, new Set); POUZ.get(h.id).add(r.id) } od(n.slice(1)) }); od(l);
+    });
+  }
+}
 
 // ---------- štart
 async function start() {
   const st = $('#stav');
   try {
-    const [a, b, t] = KK ? await KK.data() : await Promise.all(['recepty.json', 'slovnik.json', 'titul.json'].map(async f => { const r = await fetch(f); if (!r.ok) { if (f === 'titul.json') return {}; throw r.status } return r.json() }));
-    TITUL = t || {};
-    for (const x of a) if (x.typ === 'kat') { KAT.push(x); CESTA.set('k-' + slug(x.id), x) } else if (x.typ === 'pod') POD.set(x.id, x); else { REC.set(x.id, x); CESTA.set('r-' + slug(x.id), x) }
-    for (const x of b) if (x.typ === 'kap') { KAP.set(x.id, x); CESTA.set('k-' + slug(x.id), x) } else { HES.set(x.id, x); [x.id, ...(x.alias || [])].forEach(s => STI.set(s, x.id)); x.h1 = nrm([x.sk, x.cz, x.en, x.fr].join(' ')).replace(/[^a-z0-9]+/g, ' '); x.h2 = nrm(x.pozn ? holy(x.pozn) : '').replace(/[^a-z0-9]+/g, ' ') }
-    for (const r of REC.values()) {
-      r.hn = nrm(r.nazov).replace(/[^a-z0-9]+/g, ' '); r.hs = [];
-      for (const g of r.sur) for (const p of g.p) {
-        r.hs.push([nrm(holy(p)).replace(/[^a-z0-9]+/g, ' '), holy(p).replace(/^[\d½¼¾,–\s]+(?:(?:kg|g|ml|l|PL|ČL)(?=\s))?\s*/, '').split(/[,(]/)[0].trim()]);
-        const od = ns => ns.forEach(n => { if (!Array.isArray(n)) return; if (n[0] === 's') { const h = HES.get(STI.get(n[1])); r.hs.push([h.h1, h.sk.toLowerCase(), 1]); if (!POUZ.has(h.id)) POUZ.set(h.id, new Set); POUZ.get(h.id).add(r.id) } od(n.slice(1)) }); od(p);
-      }
-    }
-  } catch (e) { if (st) { st.textContent = 'Recepty sa nepodarilo načítať. Skontroluj pripojenie. '; const b = document.createElement('button'); b.className = 'btn'; b.dataset.znova = ''; b.textContent = 'Skúsiť znova'; st.append(b) } return }
+    const [a, b, t, c] = KK ? await KK.data() : await Promise.all(['recepty.json', 'slovnik.json', 'titul.json', 'cz.json'].map(async (f, i) => { const r = await fetch(f); if (!r.ok) { if (i > 1) return null; throw r.status } return r.json() }));
+    DATA = { a, b, t, c: c || null }; if (!DATA.c) jaz = 'sk'; zostav();
+  } catch (e) { if (st) { st.textContent = L('Recepty sa nepodarilo načítať. Skontroluj pripojenie. ', 'Recepty se nepodařilo načíst. Zkontroluj připojení. '); const b = document.createElement('button'); b.className = 'btn'; b.dataset.znova = ''; b.textContent = L('Skúsiť znova', 'Zkusit znovu'); st.append(b) } return }
   addEventListener('hashchange', chod); chod(); odznak(); tik(); pripoj(); KK?.hotovo(hlaska);
 }
 start();
