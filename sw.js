@@ -1,5 +1,5 @@
 // Všetko si uloží pri prvom otvorení, potom funguje bez internetu. Nová verzia sa stiahne celá naraz.
-const V = '77bdeffe5743', C = 'kucharka-' + V;
+const V = '53969acfc17a', C = 'kucharka-' + V;
 const SUBORY = ['./', 'app.js?v=' + V, 'pristup.js?v=' + V, 'kucharka.enc?v=' + V, 'outfit.woff2', 'outfit-ext.woff2', 'manifest.webmanifest', 'ikona-180.png', 'ikona-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(SUBORY.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('kucharka-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
