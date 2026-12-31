@@ -1,7 +1,7 @@
 // Vlastná stránka: heslo, dešifrovanie receptov, režim bez internetu, záloha, displej.
 // Recepty sú v kucharka.enc: „KK1\0“, počet opakovaní (4 B), soľ (16 B), IV (12 B), AES-256-GCM.
 {
-const $ = s => document.querySelector(s), SUBOR = 'kucharka.enc?v=53969acfc17a';
+const $ = s => document.querySelector(s), SUBOR = 'kucharka.enc?v=bc691802133c';
 let hlaska = () => {};
 // jazyk je spoločný s app.js (kk.jaz); prvý raz podľa zariadenia
 const L = (sk, cz) => { let j = null; try { j = JSON.parse(localStorage.getItem('kk.jaz')) } catch {} return (j || (/^cs/i.test(navigator.language || '') ? 'cz' : 'sk')) === 'cz' ? cz : sk };
